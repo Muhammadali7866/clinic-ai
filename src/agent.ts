@@ -1,0 +1,82 @@
+import { ai, SYSTEM } from "./llm.js";
+import { config } from "./config.js";
+import { geminiTools } from "./tools/registry.js";
+import { execTool } from "./tools/exec.js";
+import type { Ctx } from "./tools/types.js";
+
+const MAX_STEPS = 6;
+
+export type AgentResult = {
+  text: string;
+  steps: number;
+  toolCalls: string[];
+  inputTokens: number;
+  outputTokens: number;
+};
+
+function systemPrompt(): string {
+  const today = new Date().toISOString().slice(0, 10);
+  return `${SYSTEM}
+Today's date is ${today}. Use YYYY-MM-DD for dates.
+Always use tools to check doctors and availability; never guess ids or times.
+Before booking, show the options and let the user pick one.`;
+}
+
+export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
+  const toolCalls: string[] = [];
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  for (let step = 1; step <= MAX_STEPS; step++) {
+    const res = await ai.models.generateContent({
+      model: config.MODEL,
+      contents: history,
+      config: {
+        systemInstruction: systemPrompt(),
+        maxOutputTokens: 1024,
+        tools: geminiTools,
+      },
+    });
+
+    inputTokens += res.usageMetadata?.promptTokenCount ?? 0;
+    outputTokens += res.usageMetadata?.candidatesTokenCount ?? 0;
+
+    if (res.candidates?.[0]?.content) {
+      history.push(res.candidates[0].content);
+    }
+
+    const calls = res.functionCalls;
+    if (!calls || calls.length === 0) {
+      return {
+        text: res.text ?? "",
+        steps: step,
+        toolCalls,
+        inputTokens,
+        outputTokens,
+      };
+    }
+
+    const toolResponses = [];
+    for (const call of calls) {
+      const name = call.name ?? "unknown";
+      toolCalls.push(name);
+      const out = await execTool(ctx, { name, args: call.args });
+      toolResponses.push({
+        functionResponse: {
+          name,
+          response: out.response,
+        },
+      });
+    }
+
+    history.push({ role: "user", parts: toolResponses });
+  }
+
+  return {
+    text: "Sorry, I could not finish that. I can connect you with a person.",
+    steps: MAX_STEPS,
+    toolCalls,
+    inputTokens,
+    outputTokens,
+  };
+}
