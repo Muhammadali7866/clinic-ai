@@ -1,0 +1,26 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+DROP TABLE IF EXISTS appointments, slots, patients, doctors CASCADE;
+
+CREATE TABLE doctors  (id serial PRIMARY KEY, name text NOT NULL, specialty text NOT NULL);
+CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
+CREATE TABLE slots (
+  id serial PRIMARY KEY,
+  doctor_id int NOT NULL REFERENCES doctors(id),
+  starts_at timestamptz NOT NULL,
+  booked boolean NOT NULL DEFAULT false
+);
+CREATE TABLE appointments (
+  id serial PRIMARY KEY,
+  patient_id int NOT NULL REFERENCES patients(id),
+  slot_id int NOT NULL UNIQUE REFERENCES slots(id),
+  status text NOT NULL DEFAULT 'booked',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO doctors (name, specialty) VALUES
+  ('Dr. Khan', 'dermatology'), ('Dr. Ayesha', 'dermatology'), ('Dr. Raza', 'general');
+INSERT INTO patients (name) VALUES ('Test Patient');
+
+INSERT INTO slots (doctor_id, starts_at)
+SELECT d.id, ((current_date + g) + t) AT TIME ZONE 'Asia/Karachi'
+FROM doctors d, generate_series(1, 7) g, unnest(array['10:00','11:30','18:00']::time[]) t;
