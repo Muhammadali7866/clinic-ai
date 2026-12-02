@@ -19,7 +19,10 @@ function systemPrompt(): string {
   return `${SYSTEM}
 Today's date is ${today}. Use YYYY-MM-DD for dates.
 Always use tools to check doctors and availability; never guess ids or times.
-Before booking, show the options and let the user pick one.`;
+Before booking, show the options and let the user pick one.
+For questions about fees, hours, address, cancellation, refunds, insurance or payment, call search_policies.
+Answer only from the passages it returns and cite the source like [refund-policy.md].
+If it returns found:false, say you don't have that information and offer to connect a person.`;
 }
 
 export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
