@@ -1,3 +1,4 @@
+import { query } from "../db.js";
 import { byName } from "./registry.js";
 import type { Ctx } from "./types.js";
 
@@ -29,7 +30,22 @@ export async function execTool(
   }
 
   try {
-    const out = await tool.run(ctx, parsed.data);
+    let out: unknown;
+    if (tool.risk === "write") {
+      const [pending] = await query<{ id: number }>(
+        `INSERT INTO pending_actions (patient_id, tool_name, args)
+         VALUES ($1, $2, $3) RETURNING id`,
+        [ctx.userId, tool.name, JSON.stringify(parsed.data)],
+      );
+      if (!pending) throw new Error("Pending action was not saved");
+      out = {
+        status: "pending_confirmation",
+        actionId: pending.id,
+        message: "The request is pending. No appointment was booked.",
+      };
+    } else {
+      out = await tool.run(ctx, parsed.data);
+    }
     return {
       type: "tool_result" as const,
       tool_use_id: block.id,

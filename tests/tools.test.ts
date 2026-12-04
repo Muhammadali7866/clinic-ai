@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { query } from "../src/db.js";
 import { searchDoctors } from "../src/tools/searchDoctors.js";
 import { bookAppointment } from "../src/tools/bookAppointment.js";
+import { execTool } from "../src/tools/exec.js";
 
 const ctx = { userId: 1 };
 
@@ -22,5 +23,23 @@ describe("tools", () => {
     const second: any = await bookAppointment.run(ctx, { slotId: id });
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(false);
+  });
+
+  it("saves a booking proposal without reserving the slot", async () => {
+    const [slot] = await query<{ id: number }>(
+      "SELECT id FROM slots WHERE starts_at > now() AND booked = false ORDER BY id LIMIT 1",
+    );
+    if (!slot) throw new Error("Missing future test slot");
+
+    const reply = await execTool(ctx, { name: "book_appointment", args: { slotId: slot.id } });
+    expect(reply.response).toMatchObject({
+      result: { status: "pending_confirmation", actionId: expect.any(Number) },
+    });
+    const result = JSON.parse(reply.content) as { actionId: number };
+
+    expect(await query("SELECT patient_id, tool_name, args, status FROM pending_actions WHERE id = $1", [result.actionId]))
+      .toEqual([{ patient_id: ctx.userId, tool_name: "book_appointment", args: { slotId: slot.id }, status: "pending" }]);
+    expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
+    expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
   });
 });

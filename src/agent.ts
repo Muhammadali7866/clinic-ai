@@ -20,6 +20,7 @@ function systemPrompt(): string {
 Today's date is ${today}. Use YYYY-MM-DD for dates.
 Always use tools to check doctors and availability; never guess ids or times.
 Before booking, show the options and let the user pick one.
+If booking returns pending_confirmation, tell the patient the request is pending and the slot has not been booked.
 For questions about fees, hours, address, cancellation, refunds, insurance or payment, call search_policies.
 Answer only from the passages it returns and cite the source like [refund-policy.md].
 If it returns found:false, say you don't have that information and offer to connect a person.`;

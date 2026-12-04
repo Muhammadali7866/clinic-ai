@@ -1,5 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS vector;
-DROP TABLE IF EXISTS appointments, slots, patients, doctors CASCADE;
+DROP TABLE IF EXISTS pending_actions, appointments, slots, patients, doctors CASCADE;
 
 CREATE TABLE doctors  (id serial PRIMARY KEY, name text NOT NULL, specialty text NOT NULL);
 CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
@@ -14,6 +14,14 @@ CREATE TABLE appointments (
   patient_id int NOT NULL REFERENCES patients(id),
   slot_id int NOT NULL UNIQUE REFERENCES slots(id),
   status text NOT NULL DEFAULT 'booked',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE pending_actions (
+  id serial PRIMARY KEY,
+  patient_id int NOT NULL REFERENCES patients(id),
+  tool_name text NOT NULL,
+  args jsonb NOT NULL,
+  status text NOT NULL DEFAULT 'pending',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
