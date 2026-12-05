@@ -12,6 +12,7 @@ export type AgentResult = {
   toolCalls: string[];
   inputTokens: number;
   outputTokens: number;
+  pendingActionId: number | undefined;
 };
 
 function systemPrompt(): string {
@@ -30,6 +31,7 @@ export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
   const toolCalls: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
+  let pendingActionId: number | undefined;
 
   for (let step = 1; step <= MAX_STEPS; step++) {
     const res = await ai.models.generateContent({
@@ -57,6 +59,7 @@ export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
         toolCalls,
         inputTokens,
         outputTokens,
+        pendingActionId,
       };
     }
 
@@ -65,6 +68,7 @@ export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
       const name = call.name ?? "unknown";
       toolCalls.push(name);
       const out = await execTool(ctx, { name, args: call.args });
+      pendingActionId ??= out.pendingActionId;
       toolResponses.push({
         functionResponse: {
           name,
@@ -82,5 +86,6 @@ export async function runAgent(ctx: Ctx, history: any[]): Promise<AgentResult> {
     toolCalls,
     inputTokens,
     outputTokens,
+    pendingActionId,
   };
 }

@@ -31,6 +31,7 @@ export async function execTool(
 
   try {
     let out: unknown;
+    let pendingActionId: number | undefined;
     if (tool.risk === "write") {
       const [pending] = await query<{ id: number }>(
         `INSERT INTO pending_actions (patient_id, tool_name, args)
@@ -38,6 +39,7 @@ export async function execTool(
         [ctx.userId, tool.name, JSON.stringify(parsed.data)],
       );
       if (!pending) throw new Error("Pending action was not saved");
+      pendingActionId = pending.id;
       out = {
         status: "pending_confirmation",
         actionId: pending.id,
@@ -52,6 +54,7 @@ export async function execTool(
       is_error: false,
       content: JSON.stringify(out),
       response: { result: out },
+      pendingActionId,
     };
   } catch (e) {
     console.error("tool failed", block.name, e);
