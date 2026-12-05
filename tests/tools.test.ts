@@ -3,6 +3,7 @@ import { query } from "../src/db.js";
 import { searchDoctors } from "../src/tools/searchDoctors.js";
 import { bookAppointment } from "../src/tools/bookAppointment.js";
 import { execTool } from "../src/tools/exec.js";
+import { confirmPending, getPendingBooking } from "../src/tools/confirmPending.js";
 
 const ctx = { userId: 1 };
 
@@ -41,5 +42,35 @@ describe("tools", () => {
       .toEqual([{ patient_id: ctx.userId, tool_name: "book_appointment", args: { slotId: slot.id }, status: "pending" }]);
     expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
     expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
+  });
+
+  it("confirms the patient's pending booking exactly once", async () => {
+    const [slot] = await query<{ id: number }>(
+      "SELECT id FROM slots WHERE starts_at > now() AND booked = false ORDER BY id LIMIT 1",
+    );
+    if (!slot) throw new Error("Missing future test slot");
+
+    const proposal = await execTool(ctx, { name: "book_appointment", args: { slotId: slot.id } });
+    const { pendingActionId } = proposal;
+    if (pendingActionId === undefined) throw new Error("Missing pending request");
+
+    expect(await getPendingBooking(ctx, pendingActionId)).toMatchObject({
+      doctor: expect.any(String),
+      time: expect.any(String),
+    });
+    expect(await getPendingBooking({ userId: 2 }, pendingActionId)).toBeUndefined();
+    expect(await confirmPending({ userId: 2 }, pendingActionId)).toMatchObject({ ok: false });
+    expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
+
+    const results = await Promise.all([
+      confirmPending(ctx, pendingActionId),
+      confirmPending(ctx, pendingActionId),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(await query("SELECT patient_id FROM appointments WHERE slot_id = $1", [slot.id]))
+      .toEqual([{ patient_id: ctx.userId }]);
+    expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: true }]);
+    expect(await query("SELECT status FROM pending_actions WHERE id = $1", [pendingActionId]))
+      .toEqual([{ status: "completed" }]);
   });
 });
