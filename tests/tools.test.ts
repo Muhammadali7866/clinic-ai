@@ -3,7 +3,7 @@ import { query } from "../src/db.js";
 import { searchDoctors } from "../src/tools/searchDoctors.js";
 import { bookAppointment } from "../src/tools/bookAppointment.js";
 import { execTool } from "../src/tools/exec.js";
-import { confirmPending, getPendingBooking } from "../src/tools/confirmPending.js";
+import { confirmPending, discardPending, getPendingBooking } from "../src/tools/confirmPending.js";
 
 const ctx = { userId: 1 };
 
@@ -72,5 +72,26 @@ describe("tools", () => {
     expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: true }]);
     expect(await query("SELECT status FROM pending_actions WHERE id = $1", [pendingActionId]))
       .toEqual([{ status: "completed" }]);
+  });
+
+  it("discards the patient's pending booking and prevents confirmation", async () => {
+    const [slot] = await query<{ id: number }>(
+      "SELECT id FROM slots WHERE starts_at > now() AND booked = false ORDER BY id LIMIT 1",
+    );
+    if (!slot) throw new Error("Missing future test slot");
+
+    const proposal = await execTool(ctx, { name: "book_appointment", args: { slotId: slot.id } });
+    const { pendingActionId } = proposal;
+    if (pendingActionId === undefined) throw new Error("Missing pending request");
+
+    expect(await discardPending({ userId: 2 }, pendingActionId)).toBe(false);
+    expect(await discardPending(ctx, pendingActionId)).toBe(true);
+    expect(await discardPending(ctx, pendingActionId)).toBe(false);
+    expect(await confirmPending(ctx, pendingActionId)).toMatchObject({ ok: false });
+
+    expect(await query("SELECT status FROM pending_actions WHERE id = $1", [pendingActionId]))
+      .toEqual([{ status: "discarded" }]);
+    expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
+    expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
   });
 });

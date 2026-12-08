@@ -34,3 +34,14 @@ export async function confirmPending(ctx: Ctx, actionId: number): Promise<Bookin
     return result;
   });
 }
+
+export async function discardPending(ctx: Ctx, actionId: number): Promise<boolean> {
+  const [discarded] = await query<{ id: number }>(
+    `UPDATE pending_actions
+     SET status = 'discarded'
+     WHERE id = $1 AND patient_id = $2 AND status = 'pending'
+     RETURNING id`,
+    [actionId, ctx.userId],
+  );
+  return discarded !== undefined;
+}
