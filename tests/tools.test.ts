@@ -115,4 +115,36 @@ describe("tools", () => {
     expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
     expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
   });
+
+  it("lists only the current patient's appointments", async () => {
+    const [firstSlot, secondSlot] = await query<{ id: number }>(
+      "SELECT id FROM slots WHERE starts_at > now() AND booked = false ORDER BY id LIMIT 2",
+    );
+    if (!firstSlot || !secondSlot) throw new Error("Missing future test slots");
+    const [otherPatient] = await query<{ id: number }>(
+      "INSERT INTO patients (name) VALUES ('Appointment list test patient') RETURNING id",
+    );
+    if (!otherPatient) throw new Error("Missing other patient");
+    const otherCtx = { userId: otherPatient.id };
+
+    try {
+      expect(await execTool(otherCtx, { name: "list_my_appointments" })).toMatchObject({
+        response: { result: [] },
+      });
+      expect(await bookAppointment.run(ctx, { slotId: firstSlot.id })).toMatchObject({ ok: true });
+      expect(await bookAppointment.run(otherCtx, { slotId: secondSlot.id })).toMatchObject({ ok: true });
+      const [first] = await query<{ id: number }>("SELECT id FROM appointments WHERE slot_id = $1", [firstSlot.id]);
+      const [second] = await query<{ id: number }>("SELECT id FROM appointments WHERE slot_id = $1", [secondSlot.id]);
+
+      expect((await execTool(ctx, { name: "list_my_appointments" })).response).toEqual({
+        result: [{ appointmentId: first?.id, doctor: expect.any(String), time: expect.any(String) }],
+      });
+      expect((await execTool(otherCtx, { name: "list_my_appointments", args: { patientId: ctx.userId } })).response)
+        .toEqual({ result: [{ appointmentId: second?.id, doctor: expect.any(String), time: expect.any(String) }] });
+    } finally {
+      await query("DELETE FROM appointments WHERE patient_id = $1", [otherCtx.userId]);
+      await query("UPDATE slots SET booked = false WHERE id = $1", [secondSlot.id]);
+      await query("DELETE FROM patients WHERE id = $1", [otherCtx.userId]);
+    }
+  });
 });

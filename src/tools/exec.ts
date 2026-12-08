@@ -17,7 +17,7 @@ export async function execTool(
     };
   }
 
-  const rawArgs = block.input ?? block.args;
+  const rawArgs = block.input ?? block.args ?? {};
   const parsed = tool.schema.safeParse(rawArgs);
   if (!parsed.success) {
     return {
