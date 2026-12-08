@@ -18,13 +18,21 @@ export async function getPendingBooking(ctx: Ctx, actionId: number) {
 
 export async function confirmPending(ctx: Ctx, actionId: number): Promise<BookingResult> {
   return transaction(async (client) => {
-    const { rows: [pending] } = await client.query<{ args: unknown }>(
-      `SELECT args FROM pending_actions
-       WHERE id = $1 AND patient_id = $2 AND tool_name = $3 AND status = 'pending'
-       FOR UPDATE`,
+    const { rows: [pending] } = await client.query<{ args: unknown; expired: boolean }>(
+      `WITH pending AS MATERIALIZED (
+         SELECT args, created_at FROM pending_actions
+         WHERE id = $1 AND patient_id = $2 AND tool_name = $3 AND status = 'pending'
+         FOR UPDATE
+       )
+       SELECT args, created_at <= clock_timestamp() - interval '10 minutes' AS expired
+       FROM pending`,
       [actionId, ctx.userId, bookAppointment.name],
     );
     if (!pending) return { ok: false, error: "There is no matching booking waiting for confirmation." };
+    if (pending.expired) {
+      await client.query("UPDATE pending_actions SET status = 'expired' WHERE id = $1", [actionId]);
+      return { ok: false, error: "This booking request expired. Please choose a slot again." };
+    }
 
     const args = bookingArgs.parse(pending.args);
     const result = await bookSlot(client, ctx, args.slotId);

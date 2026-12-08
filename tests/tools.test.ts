@@ -94,4 +94,25 @@ describe("tools", () => {
     expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
     expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
   });
+
+  it("expires a pending booking after ten minutes", async () => {
+    const [slot] = await query<{ id: number }>(
+      "SELECT id FROM slots WHERE starts_at > now() AND booked = false ORDER BY id LIMIT 1",
+    );
+    if (!slot) throw new Error("Missing future test slot");
+
+    const proposal = await execTool(ctx, { name: "book_appointment", args: { slotId: slot.id } });
+    const { pendingActionId } = proposal;
+    if (pendingActionId === undefined) throw new Error("Missing pending request");
+    await query("UPDATE pending_actions SET created_at = now() - interval '11 minutes' WHERE id = $1", [pendingActionId]);
+
+    expect(await confirmPending(ctx, pendingActionId)).toEqual({
+      ok: false,
+      error: "This booking request expired. Please choose a slot again.",
+    });
+    expect(await query("SELECT status FROM pending_actions WHERE id = $1", [pendingActionId]))
+      .toEqual([{ status: "expired" }]);
+    expect(await query("SELECT booked FROM slots WHERE id = $1", [slot.id])).toEqual([{ booked: false }]);
+    expect(await query("SELECT id FROM appointments WHERE slot_id = $1", [slot.id])).toEqual([]);
+  });
 });

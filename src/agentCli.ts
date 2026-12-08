@@ -1,7 +1,7 @@
 import readline from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
-import { confirmPending, getPendingBooking } from "./tools/confirmPending.js";
+import { confirmPending, discardPending, getPendingBooking } from "./tools/confirmPending.js";
 
 const ctx = { userId: 1 }; // the seeded Test Patient; a real server takes this from the session
 const history: any[] = [];
@@ -11,8 +11,9 @@ let pendingActionId: number | undefined;
 while (true) {
   const line = await rl.question("\nyou> ");
   if (line === "exit") break;
+  const command = line.trim().toLowerCase();
 
-  if (line.trim().toLowerCase() === "confirm") {
+  if (command === "confirm") {
     if (pendingActionId === undefined) {
       console.log("There’s no booking waiting for confirmation.");
     } else {
@@ -30,6 +31,25 @@ while (true) {
     continue;
   }
 
+  if (command === "discard") {
+    if (pendingActionId === undefined) {
+      console.log("There’s no booking request to discard.");
+      continue;
+    }
+
+    try {
+      const discarded = await discardPending(ctx, pendingActionId);
+      pendingActionId = undefined;
+      const message = discarded ? "Booking request discarded." : "That booking request is no longer pending.";
+      console.log(message);
+      history.push({ role: "user", parts: [{ text: `[app] Booking discard result: ${message}` }] });
+    } catch (error) {
+      console.error("Could not discard the booking request", error);
+      console.log("Could not discard the booking request. Try typing discard again.");
+    }
+    continue;
+  }
+
   history.push({ role: "user", parts: [{ text: line }] });
   const r = await runAgent(ctx, history);
   console.log("\n" + r.text);
@@ -37,7 +57,7 @@ while (true) {
     const booking = await getPendingBooking(ctx, r.pendingActionId);
     if (booking) {
       pendingActionId = r.pendingActionId;
-      console.log(`[app] Book ${booking.doctor} at ${booking.time} (Karachi time)? Type confirm.`);
+      console.log(`[app] Book ${booking.doctor} at ${booking.time} (Karachi time)? Type confirm or discard.`);
     } else {
       pendingActionId = undefined;
       console.log("[app] That booking request is unavailable.");
