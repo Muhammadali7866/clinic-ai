@@ -1,15 +1,34 @@
 import { randomUUID } from "node:crypto";
 import readline from "node:readline/promises";
+import { parseArgs } from "node:util";
+import type { Content } from "@google/genai";
+import { z } from "zod";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
-import { createSession, saveMessage } from "./memory/history.js";
+import { createSession, loadSessionHistory, saveMessage } from "./memory/history.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
 
-const ctx = { userId: 1, sessionId: randomUUID() }; // Local demo patient.
-await createSession(ctx.userId, ctx.sessionId);
+const { values: { resume } } = parseArgs({ options: { resume: { type: "string" } } });
+if (resume !== undefined && !z.uuid().safeParse(resume).success) {
+  console.error("Provide a valid session ID after --resume.");
+  process.exit(1);
+}
+
+const ctx = { userId: 1, sessionId: resume ?? randomUUID() }; // Local demo patient.
+let history: Content[] = [];
+try {
+  if (resume === undefined) {
+    await createSession(ctx.userId, ctx.sessionId);
+  } else {
+    history = await loadSessionHistory(ctx.userId, ctx.sessionId);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "Could not open the session.");
+  await pool.end();
+  process.exit(1);
+}
 console.log(`Session ID: ${ctx.sessionId}`);
-const history: any[] = [];
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 let pendingActionId: number | undefined;
 function confirmationMessage(result: ActionResult): string {
