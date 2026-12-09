@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import readline from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
+import { createSession } from "./memory/history.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
 
 const ctx = { userId: 1, sessionId: randomUUID() }; // Local demo patient.
+await createSession(ctx.userId, ctx.sessionId);
+console.log(`Session ID: ${ctx.sessionId}`);
 const history: any[] = [];
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 let pendingActionId: number | undefined;
