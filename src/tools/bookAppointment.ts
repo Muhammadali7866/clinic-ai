@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { transaction } from "../db.js";
-import type { Ctx, Tool } from "./types.js";
+import { query, transaction } from "../db.js";
+import type { Ctx, WriteTool } from "./types.js";
 
 export const bookingArgs = z.object({
   slotId: z.number().int().positive().max(2_147_483_647).describe("slotId from get_slots"),
@@ -24,7 +24,7 @@ export async function bookSlot(client: PoolClient, ctx: Ctx, slotId: number): Pr
   return { ok: true, appointmentId: appointment.id };
 }
 
-export const bookAppointment: Tool = {
+export const bookAppointment = {
   name: "book_appointment",
   description:
     "Book the given slot for the current patient. Only call after the user has chosen a specific slot.",
@@ -37,6 +37,16 @@ export const bookAppointment: Tool = {
     required: ["slotId"],
   },
   risk: "write",
+  describeAction: async (_ctx, args: z.infer<typeof bookingArgs>) => {
+    const [slot] = await query<{ doctor: string; time: string }>(
+      `SELECT d.name AS doctor, to_char(s.starts_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') AS time
+       FROM slots s JOIN doctors d ON d.id = s.doctor_id
+       WHERE s.id = $1 AND s.booked = false AND s.starts_at > now()`,
+      [args.slotId],
+    );
+    if (slot) return `Book ${slot.doctor} at ${slot.time} (Karachi time)?`;
+  },
+  execute: (client, ctx, args: z.infer<typeof bookingArgs>) => bookSlot(client, ctx, args.slotId),
   run: (ctx, args: z.infer<typeof bookingArgs>) =>
     transaction((client) => bookSlot(client, ctx, args.slotId)),
-};
+} satisfies WriteTool & { run: (ctx: Ctx, args: z.infer<typeof bookingArgs>) => Promise<BookingResult> };

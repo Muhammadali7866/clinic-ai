@@ -1,5 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS vector;
-DROP TABLE IF EXISTS pending_actions, appointments, slots, patients, doctors CASCADE;
+DROP TABLE IF EXISTS audit_log, handoff_cases, pending_actions, appointments, slots, patients, doctors CASCADE;
 
 CREATE TABLE doctors  (id serial PRIMARY KEY, name text NOT NULL, specialty text NOT NULL);
 CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
@@ -12,16 +12,34 @@ CREATE TABLE slots (
 CREATE TABLE appointments (
   id serial PRIMARY KEY,
   patient_id int NOT NULL REFERENCES patients(id),
-  slot_id int NOT NULL UNIQUE REFERENCES slots(id),
+  slot_id int NOT NULL REFERENCES slots(id),
   status text NOT NULL DEFAULT 'booked',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX appointments_booked_slot_key ON appointments (slot_id) WHERE status = 'booked';
 CREATE TABLE pending_actions (
   id serial PRIMARY KEY,
   patient_id int NOT NULL REFERENCES patients(id),
   tool_name text NOT NULL,
   args jsonb NOT NULL,
   status text NOT NULL DEFAULT 'pending',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE audit_log (
+  id serial PRIMARY KEY,
+  patient_id int NOT NULL,
+  session_id text,
+  action_id int,
+  tool_name text NOT NULL,
+  event text NOT NULL,
+  details jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE handoff_cases (
+  id serial PRIMARY KEY,
+  patient_id int NOT NULL REFERENCES patients(id),
+  summary text NOT NULL,
+  status text NOT NULL DEFAULT 'open',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
