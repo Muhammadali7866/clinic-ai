@@ -1,5 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS vector;
-DROP TABLE IF EXISTS audit_log, handoff_cases, pending_actions, appointments, slots, sessions, patients, doctors CASCADE;
+DROP TABLE IF EXISTS audit_log, handoff_cases, pending_actions, appointments, slots, messages, sessions, patients, doctors CASCADE;
 
 CREATE TABLE doctors  (id serial PRIMARY KEY, name text NOT NULL, specialty text NOT NULL);
 CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
@@ -8,6 +8,13 @@ CREATE TABLE sessions (
   patient_id int NOT NULL REFERENCES patients(id),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE messages (
+  id serial PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  content jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX messages_session_id_idx ON messages (session_id, id);
 CREATE TABLE slots (
   id serial PRIMARY KEY,
   doctor_id int NOT NULL REFERENCES doctors(id),
