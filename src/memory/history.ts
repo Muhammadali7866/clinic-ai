@@ -9,9 +9,18 @@ export async function createSession(patientId: number, sessionId: string): Promi
 }
 
 export async function saveMessage(sessionId: string, content: Content): Promise<void> {
+  await saveMessages(sessionId, [content]);
+}
+
+export async function saveMessages(sessionId: string, messages: Content[]): Promise<void> {
+  if (messages.length === 0) return;
+
   await query(
-    "INSERT INTO messages (session_id, content) VALUES ($1, $2)",
-    [sessionId, JSON.stringify(content)],
+    `INSERT INTO messages (session_id, content)
+     SELECT $1::uuid, content
+     FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entry(content, position)
+     ORDER BY position`,
+    [sessionId, JSON.stringify(messages)],
   );
 }
 

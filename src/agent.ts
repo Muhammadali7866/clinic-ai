@@ -1,3 +1,4 @@
+import type { Content, Part } from "@google/genai";
 import { ai, SYSTEM } from "./llm.js";
 import { config } from "./config.js";
 import { geminiTools } from "./tools/registry.js";
@@ -31,7 +32,7 @@ Answer only from the passages it returns and cite the source like [refund-policy
 If it returns found:false, say you don't have that information and offer to connect a person.`;
 }
 
-export async function runAgent(ctx: Ctx, history: any[], hasPendingAction = false): Promise<AgentResult> {
+export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = false): Promise<AgentResult> {
   const toolCalls: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
@@ -51,8 +52,9 @@ export async function runAgent(ctx: Ctx, history: any[], hasPendingAction = fals
     inputTokens += res.usageMetadata?.promptTokenCount ?? 0;
     outputTokens += res.usageMetadata?.candidatesTokenCount ?? 0;
 
-    if (res.candidates?.[0]?.content) {
-      history.push(res.candidates[0].content);
+    const content = res.candidates?.[0]?.content;
+    if (content?.parts?.length) {
+      history.push(content);
     }
 
     const calls = res.functionCalls;
@@ -67,7 +69,7 @@ export async function runAgent(ctx: Ctx, history: any[], hasPendingAction = fals
       };
     }
 
-    const toolResponses = [];
+    const toolResponses: Part[] = [];
     for (const call of calls) {
       const name = call.name ?? "unknown";
       toolCalls.push(name);
@@ -80,6 +82,7 @@ export async function runAgent(ctx: Ctx, history: any[], hasPendingAction = fals
       toolResponses.push({
         functionResponse: {
           name,
+          ...(call.id === undefined ? {} : { id: call.id }),
           response: out.response,
         },
       });
@@ -88,8 +91,10 @@ export async function runAgent(ctx: Ctx, history: any[], hasPendingAction = fals
     history.push({ role: "user", parts: toolResponses });
   }
 
+  const text = "Sorry, I could not finish that. I can connect you with a person.";
+  history.push({ role: "model", parts: [{ text }] });
   return {
-    text: "Sorry, I could not finish that. I can connect you with a person.",
+    text,
     steps: MAX_STEPS,
     toolCalls,
     inputTokens,

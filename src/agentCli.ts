@@ -5,7 +5,7 @@ import type { Content } from "@google/genai";
 import { z } from "zod";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
-import { createSession, loadSessionHistory, saveMessage } from "./memory/history.js";
+import { createSession, loadSessionHistory, saveMessage, saveMessages } from "./memory/history.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
 
@@ -83,10 +83,9 @@ while (true) {
   const userMessage = { role: "user", parts: [{ text: line }] };
   await saveMessage(ctx.sessionId, userMessage);
   history.push(userMessage);
+  const beforeAgent = history.length;
   const r = await runAgent(ctx, history, pendingActionId !== undefined);
-  if (r.text.trim()) {
-    await saveMessage(ctx.sessionId, { role: "model", parts: [{ text: r.text }] });
-  }
+  await saveMessages(ctx.sessionId, history.slice(beforeAgent));
   console.log("\n" + r.text);
   if (r.pendingActionId !== undefined) {
     const description = await getPendingActionDescription(ctx, r.pendingActionId);

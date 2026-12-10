@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { GenerateContentResponse } from "@google/genai";
-import type { Part } from "@google/genai";
+import type { Content, Part } from "@google/genai";
 import { runAgent } from "../src/agent.js";
 import { query } from "../src/db.js";
 import { ai } from "../src/llm.js";
+import { createSession, loadSessionHistory, saveMessage, saveMessages } from "../src/memory/history.js";
 import { bookAppointment } from "../src/tools/bookAppointment.js";
 import { execTool } from "../src/tools/exec.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "../src/tools/confirmPending.js";
@@ -19,6 +20,41 @@ beforeEach(async () => {
 });
 
 describe("tools", () => {
+  it("restores a tool call and its matching result in order", async () => {
+    const sessionId = randomUUID();
+    await createSession(ctx.userId, sessionId);
+    const toolCall: Part = {
+      functionCall: { id: "call-1", name: "search_doctors", args: { specialty: "dermatology" } },
+      thoughtSignature: "c2lnbmF0dXJl",
+    };
+    const model = vi.spyOn(ai.models, "generateContent")
+      .mockResolvedValueOnce(modelResponse(toolCall))
+      .mockResolvedValueOnce(modelResponse({ text: "Dr. Khan and Dr. Ayesha are dermatologists." }));
+
+    try {
+      const userMessage: Content = { role: "user", parts: [{ text: "Who works in dermatology?" }] };
+      await saveMessage(sessionId, userMessage);
+      const history = [userMessage];
+      const beforeAgent = history.length;
+      await runAgent({ ...ctx, sessionId }, history);
+      await saveMessages(sessionId, history.slice(beforeAgent));
+
+      const restored = await loadSessionHistory(ctx.userId, sessionId);
+      expect(restored).toEqual(history);
+      expect(restored).toHaveLength(4);
+      expect(restored[1]?.parts).toEqual([toolCall]);
+      expect(restored[2]?.parts?.[0]?.functionResponse).toMatchObject({
+        id: "call-1",
+        name: "search_doctors",
+        response: { result: expect.arrayContaining([expect.objectContaining({ name: "Dr. Khan" })]) },
+      });
+    } finally {
+      model.mockRestore();
+      await query("DELETE FROM sessions WHERE id = $1", [sessionId]);
+      await query("DELETE FROM audit_log WHERE session_id = $1", [sessionId]);
+    }
+  });
+
   it("finds dermatologists", async () => {
     const result = await execTool(ctx, { name: "search_doctors", args: { specialty: "dermatology" } });
     expect(result.is_error).toBe(false);
