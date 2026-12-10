@@ -5,7 +5,8 @@ import type { Content } from "@google/genai";
 import { z } from "zod";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
-import { createSession, loadSessionHistory, saveMessage, saveMessages } from "./memory/history.js";
+import { createSession, loadSessionContext, saveMessage, saveMessages } from "./memory/history.js";
+import { needsSummary, summarizeSession } from "./memory/summary.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
 
@@ -17,11 +18,14 @@ if (resume !== undefined && !z.uuid().safeParse(resume).success) {
 
 const ctx = { userId: 1, sessionId: resume ?? randomUUID() }; // Local demo patient.
 let history: Content[] = [];
+let summary: string | null = null;
 try {
   if (resume === undefined) {
     await createSession(ctx.userId, ctx.sessionId);
   } else {
-    history = await loadSessionHistory(ctx.userId, ctx.sessionId);
+    const saved = await loadSessionContext(ctx.userId, ctx.sessionId);
+    history = saved.messages.map(({ content }) => content);
+    summary = saved.summary;
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Could not open the session.");
@@ -52,7 +56,9 @@ while (true) {
         pendingActionId = undefined;
         const message = confirmationMessage(result);
         console.log(message);
-        history.push({ role: "user", parts: [{ text: `[app] Confirmation result: ${message}` }] });
+        const outcome: Content = { role: "user", parts: [{ text: `[app] Confirmation result: ${message}` }] };
+        await saveMessage(ctx.sessionId, outcome);
+        history.push(outcome);
       } catch (error) {
         console.error("Confirmation failed", error);
         console.log("Could not confirm the request. Try typing confirm again.");
@@ -72,7 +78,9 @@ while (true) {
       pendingActionId = undefined;
       const message = discarded ? "Request discarded." : "That request is no longer pending.";
       console.log(message);
-      history.push({ role: "user", parts: [{ text: `[app] Discard result: ${message}` }] });
+      const outcome: Content = { role: "user", parts: [{ text: `[app] Discard result: ${message}` }] };
+      await saveMessage(ctx.sessionId, outcome);
+      history.push(outcome);
     } catch (error) {
       console.error("Could not discard the request", error);
       console.log("Could not discard the request. Try typing discard again.");
@@ -84,7 +92,7 @@ while (true) {
   await saveMessage(ctx.sessionId, userMessage);
   history.push(userMessage);
   const beforeAgent = history.length;
-  const r = await runAgent(ctx, history, pendingActionId !== undefined);
+  const r = await runAgent(ctx, history, pendingActionId !== undefined, summary);
   await saveMessages(ctx.sessionId, history.slice(beforeAgent));
   console.log("\n" + r.text);
   if (r.pendingActionId !== undefined) {
@@ -100,6 +108,18 @@ while (true) {
   console.log(
     `[steps ${r.steps} | tools ${r.toolCalls.join(", ") || "none"} | in ${r.inputTokens} out ${r.outputTokens}]`,
   );
+  if (needsSummary(history, summary)) {
+    try {
+      if (await summarizeSession(ctx.userId, ctx.sessionId)) {
+        const saved = await loadSessionContext(ctx.userId, ctx.sessionId);
+        history = saved.messages.map(({ content }) => content);
+        summary = saved.summary;
+        console.log("[memory] Older conversation summarized.");
+      }
+    } catch (error) {
+      console.error("Could not summarize older messages; full history is still available.", error);
+    }
+  }
 }
 
 rl.close();

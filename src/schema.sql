@@ -6,6 +6,8 @@ CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
 CREATE TABLE sessions (
   id uuid PRIMARY KEY,
   patient_id int NOT NULL REFERENCES patients(id),
+  summary text,
+  summarized_through int NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE messages (
