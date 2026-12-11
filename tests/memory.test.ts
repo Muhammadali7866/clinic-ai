@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { query } from "../src/db.js";
 import { ai } from "../src/llm.js";
 import { createSession, loadSessionContext, loadSessionHistory, saveMessages } from "../src/memory/history.js";
-import { extractPreferences, rankPreferences } from "../src/memory/preferences.js";
+import { extractPreferences, forgetPreferences, listPreferences, rankPreferences, rememberPreferences } from "../src/memory/preferences.js";
 import { summarizableCount, summarizeSession } from "../src/memory/summary.js";
 
 function conversation(): Content[] {
@@ -82,6 +82,37 @@ describe("patient preferences", () => {
       expect(await rankPreferences(999, vector)).toEqual([]);
     } finally {
       await query("DELETE FROM patients WHERE id = $1", [patientId]);
+    }
+  });
+
+  it("forgets only this patient's preferences and cannot recreate them from old chat", async () => {
+    const patients = await query<{ id: number }>(
+      "INSERT INTO patients (name) VALUES ('Forget test A'), ('Forget test B') RETURNING id",
+    );
+    const first = patients[0]?.id;
+    const second = patients[1]?.id;
+    if (!first || !second) throw new Error("Could not create forget test patients");
+    const sessionId = randomUUID();
+    const vector = [1, ...Array<number>(383).fill(0)];
+    try {
+      await createSession(first, sessionId);
+      await saveMessages(sessionId, [{ role: "user", parts: [{ text: "I prefer evening appointments." }] }]);
+      for (const patientId of [first, second]) {
+        await query(
+          `INSERT INTO patient_preferences (patient_id, category, value, embedding)
+           VALUES ($1, 'appointment_time', 'Prefers evening appointments', $2::vector)`,
+          [patientId, JSON.stringify(vector)],
+        );
+      }
+      expect(await forgetPreferences(first)).toBe(1);
+      expect(await listPreferences(first)).toEqual([]);
+      expect(await rankPreferences(first, vector)).toEqual([]);
+      expect(await listPreferences(second)).toHaveLength(1);
+      expect(await rememberPreferences(first, sessionId)).toBe(0);
+      await expect(rememberPreferences(second, sessionId)).rejects.toThrow("Session not found.");
+    } finally {
+      await query("DELETE FROM sessions WHERE id = $1", [sessionId]);
+      await query("DELETE FROM patients WHERE id = ANY($1::int[])", [[first, second]]);
     }
   });
 });

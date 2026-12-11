@@ -6,7 +6,7 @@ import { z } from "zod";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
 import { createSession, loadSessionContext, saveMessage, saveMessages } from "./memory/history.js";
-import { recallPreferences, rememberPreferences } from "./memory/preferences.js";
+import { FORGET_MARKER, forgetPreferences, listPreferences, recallPreferences, rememberPreferences } from "./memory/preferences.js";
 import { needsSummary, summarizeSession } from "./memory/summary.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
@@ -55,6 +55,30 @@ while (true) {
     break;
   }
   const command = line.trim().toLowerCase();
+
+  if (command === "/memories") {
+    const saved = await listPreferences(ctx.userId);
+    console.log(saved.length === 0
+      ? "No saved preferences."
+      : saved.map(({ category, value }) => `${category}: ${value}`).join("\n"));
+    continue;
+  }
+
+  if (command === "/forget" || command.startsWith("/forget ")) {
+    const requested = command.slice("/forget".length).trim();
+    const category = requested === "" ? undefined
+      : z.enum(["appointment_time", "doctor", "communication"]).safeParse(requested).data;
+    if (requested !== "" && category === undefined) {
+      console.log("Use /forget for all preferences, or /forget appointment_time, doctor, or communication.");
+      continue;
+    }
+    const removed = await forgetPreferences(ctx.userId, category);
+    const marker: Content = { role: "user", parts: [{ text: FORGET_MARKER }] };
+    await saveMessage(ctx.sessionId, marker);
+    history.push(marker);
+    console.log(`Forgot ${removed} saved preference(s).`);
+    continue;
+  }
 
   if (command === "confirm") {
     if (pendingActionId === undefined) {

@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { config } from "../config.js";
-import { query } from "../db.js";
+import { query, transaction } from "../db.js";
 import { ai } from "../llm.js";
 import { embed, embedQuery } from "../rag/embed.js";
-import { loadSessionHistory } from "./history.js";
 
 const Preference = z.object({
   category: z.enum(["appointment_time", "doctor", "communication"]),
   value: z.string().trim().min(3).max(160),
 });
 type Preference = z.infer<typeof Preference>;
+export const FORGET_MARKER = "[app] Preferences forgotten.";
 
 // The model is allowed to suggest a preference, but only these simple facts are stored.
 function safePreference(item: Preference): boolean {
@@ -33,8 +33,16 @@ export async function extractPreferences(userMessages: string[]): Promise<Prefer
 }
 
 export async function rememberPreferences(patientId: number, sessionId: string): Promise<number> {
-  const history = await loadSessionHistory(patientId, sessionId);
-  const userMessages = history.flatMap((message) => message.role === "user"
+  const rows = await query<{ content: { role?: string; parts?: { text?: string }[] } | null }>(
+    `SELECT m.content FROM sessions s
+     JOIN patients p ON p.id = s.patient_id
+     LEFT JOIN messages m ON m.session_id = s.id
+       AND (p.preferences_forgot_at IS NULL OR m.created_at > p.preferences_forgot_at)
+     WHERE s.id = $1 AND s.patient_id = $2 ORDER BY m.id`,
+    [sessionId, patientId],
+  );
+  if (rows.length === 0) throw new Error("Session not found.");
+  const userMessages = rows.flatMap(({ content: message }) => message?.role === "user"
     ? (message.parts ?? []).flatMap((part) => part.text && !part.text.startsWith("[app]") ? [part.text] : [])
     : []);
   const preferences = await extractPreferences(userMessages);
@@ -52,6 +60,29 @@ export async function rememberPreferences(patientId: number, sessionId: string):
     );
   }
   return preferences.length;
+}
+
+export async function listPreferences(patientId: number): Promise<Preference[]> {
+  return query<Preference>(
+    "SELECT category, value FROM patient_preferences WHERE patient_id = $1 ORDER BY category",
+    [patientId],
+  );
+}
+
+export async function forgetPreferences(patientId: number, category?: Preference["category"]): Promise<number> {
+  return transaction(async (client) => {
+    const patient = await client.query(
+      "UPDATE patients SET preferences_forgot_at = clock_timestamp() WHERE id = $1 RETURNING id",
+      [patientId],
+    );
+    if (patient.rowCount === 0) return 0;
+    const result = await client.query(
+      `DELETE FROM patient_preferences
+       WHERE patient_id = $1 AND ($2::text IS NULL OR category = $2)`,
+      [patientId, category ?? null],
+    );
+    return result.rowCount ?? 0;
+  });
 }
 
 export async function recallPreferences(patientId: number, question: string): Promise<string[]> {

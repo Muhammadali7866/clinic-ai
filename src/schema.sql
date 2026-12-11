@@ -2,7 +2,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 DROP TABLE IF EXISTS audit_log, handoff_cases, pending_actions, appointments, slots, messages, patient_preferences, sessions, patients, doctors CASCADE;
 
 CREATE TABLE doctors  (id serial PRIMARY KEY, name text NOT NULL, specialty text NOT NULL);
-CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL);
+CREATE TABLE patients (id serial PRIMARY KEY, name text NOT NULL, preferences_forgot_at timestamptz);
 CREATE TABLE sessions (
   id uuid PRIMARY KEY,
   patient_id int NOT NULL REFERENCES patients(id),
