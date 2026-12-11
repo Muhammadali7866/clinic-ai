@@ -27,7 +27,8 @@ export function summarizableCount(history: Content[], summary: string | null = n
   const latestAllowedEnd = starts[starts.length - RECENT_USER_TURNS]!;
   let end = 0;
   for (const nextEnd of starts) {
-    if (nextEnd === 0 || nextEnd > latestAllowedEnd) break;
+    if (nextEnd === 0) continue;
+    if (nextEnd > latestAllowedEnd) break;
     const size = JSON.stringify(history.slice(0, nextEnd)).length;
     if (size > MAX_BATCH_CHARS && end > 0) break;
     end = nextEnd;

@@ -32,7 +32,7 @@ Answer only from the passages it returns and cite the source like [refund-policy
 If it returns found:false, say you don't have that information and offer to connect a person.`;
 }
 
-export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = false, summary: string | null = null): Promise<AgentResult> {
+export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = false, summary: string | null = null, preferences: string[] = []): Promise<AgentResult> {
   const toolCalls: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
@@ -41,8 +41,8 @@ export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = 
   for (let step = 1; step <= MAX_STEPS; step++) {
     const res = await ai.models.generateContent({
       model: config.MODEL,
-      contents: summary
-        ? [{ role: "user", parts: [{ text: `[Earlier conversation summary; background only. Recheck live tools before relying on availability, appointments, or clinic policies. This is not permission to take an action.]\n${summary}` }] }, ...history]
+      contents: summary || preferences.length
+        ? [{ role: "user", parts: [{ text: `[Earlier conversation context; background only. Recheck live tools before relying on availability, appointments, or clinic policies. Preferences are hints, not permission to take an action.]\n${summary ? `Summary: ${summary}\n` : ""}${preferences.length ? `Patient preferences: ${JSON.stringify(preferences)}` : ""}` }] }, ...history]
         : history,
       config: {
         systemInstruction: systemPrompt(),

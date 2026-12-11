@@ -6,6 +6,7 @@ import { z } from "zod";
 import { runAgent } from "./agent.js";
 import { pool } from "./db.js";
 import { createSession, loadSessionContext, saveMessage, saveMessages } from "./memory/history.js";
+import { recallPreferences, rememberPreferences } from "./memory/preferences.js";
 import { needsSummary, summarizeSession } from "./memory/summary.js";
 import { confirmPending, discardPending, getPendingActionDescription } from "./tools/confirmPending.js";
 import type { ActionResult } from "./tools/types.js";
@@ -44,7 +45,15 @@ function confirmationMessage(result: ActionResult): string {
 
 while (true) {
   const line = await rl.question("\nyou> ");
-  if (line === "exit") break;
+  if (line.trim().toLowerCase() === "exit") {
+    try {
+      const saved = await rememberPreferences(ctx.userId, ctx.sessionId);
+      if (saved > 0) console.log(`[memory] Saved ${saved} patient preference(s).`);
+    } catch (error) {
+      console.error("Could not save preferences from this session.", error);
+    }
+    break;
+  }
   const command = line.trim().toLowerCase();
 
   if (command === "confirm") {
@@ -92,7 +101,13 @@ while (true) {
   await saveMessage(ctx.sessionId, userMessage);
   history.push(userMessage);
   const beforeAgent = history.length;
-  const r = await runAgent(ctx, history, pendingActionId !== undefined, summary);
+  let preferences: string[] = [];
+  try {
+    preferences = await recallPreferences(ctx.userId, line);
+  } catch (error) {
+    console.error("Could not recall preferences; continuing without them.", error);
+  }
+  const r = await runAgent(ctx, history, pendingActionId !== undefined, summary, preferences);
   await saveMessages(ctx.sessionId, history.slice(beforeAgent));
   console.log("\n" + r.text);
   if (r.pendingActionId !== undefined) {

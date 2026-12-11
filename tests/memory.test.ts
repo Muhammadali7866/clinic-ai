@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { query } from "../src/db.js";
 import { ai } from "../src/llm.js";
 import { createSession, loadSessionContext, loadSessionHistory, saveMessages } from "../src/memory/history.js";
+import { extractPreferences, rankPreferences } from "../src/memory/preferences.js";
 import { summarizableCount, summarizeSession } from "../src/memory/summary.js";
 
 function conversation(): Content[] {
@@ -44,6 +45,43 @@ describe("session summaries", () => {
     } finally {
       model.mockRestore();
       await query("DELETE FROM sessions WHERE id = $1", [sessionId]);
+    }
+  });
+});
+
+describe("patient preferences", () => {
+  it("accepts stated preferences and drops sensitive details", async () => {
+    const response = new GenerateContentResponse();
+    response.candidates = [{ content: { role: "model", parts: [{ text: JSON.stringify({ preferences: [
+      { category: "appointment_time", value: "Prefers appointments after 6pm" },
+      { category: "communication", value: "Email me at patient@example.com" },
+    ] }) }] } }];
+    const model = vi.spyOn(ai.models, "generateContent").mockResolvedValueOnce(response);
+    try {
+      expect(await extractPreferences(["I prefer appointments after 6pm."]))
+        .toEqual([{ category: "appointment_time", value: "Prefers appointments after 6pm" }]);
+    } finally {
+      model.mockRestore();
+    }
+  });
+
+  it("only ranks preferences belonging to the patient", async () => {
+    const vector = [1, ...Array<number>(383).fill(0)];
+    const [patient] = await query<{ id: number }>(
+      "INSERT INTO patients (name) VALUES ('Preference test patient') RETURNING id",
+    );
+    if (!patient) throw new Error("Could not create preference test patient");
+    const patientId = patient.id;
+    await query(
+      `INSERT INTO patient_preferences (patient_id, category, value, embedding)
+       VALUES ($1, 'appointment_time', 'Prefers evening appointments', $2::vector)`,
+      [patientId, JSON.stringify(vector)],
+    );
+    try {
+      expect(await rankPreferences(patientId, vector)).toContain("Prefers evening appointments");
+      expect(await rankPreferences(999, vector)).toEqual([]);
+    } finally {
+      await query("DELETE FROM patients WHERE id = $1", [patientId]);
     }
   });
 });
