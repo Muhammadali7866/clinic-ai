@@ -6,7 +6,8 @@
     "migrate": "tsx src/migrate.ts",
     "test": "vitest run",
     "ingest": "tsx src/rag/ingest.ts",
-    "eval:retrieval": "tsx src/rag/evalRetrieval.ts"
+    "eval:retrieval": "tsx src/rag/evalRetrieval.ts",
+    "eval:grounding": "tsx src/grounding/evalGrounding.ts"
   },
   "keywords": [],
   "author": "",

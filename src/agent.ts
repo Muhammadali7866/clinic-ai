@@ -4,13 +4,29 @@ import { config } from "./config.js";
 import { geminiTools } from "./tools/registry.js";
 import { execTool } from "./tools/exec.js";
 import type { Ctx } from "./tools/types.js";
+import { checkPolicyAnswer } from "./grounding/checkPolicy.js";
+import { rewritePolicyAnswer } from "./grounding/rewritePolicy.js";
 
 const MAX_STEPS = 6;
+const UNVERIFIED_POLICY_REPLY = "I can't confirm that policy from the clinic documents. I can connect you with clinic staff.";
+
+export type PolicyPassage = { source: string; section: string; text: string };
+
+function isPolicyPassage(value: unknown): value is PolicyPassage {
+  if (typeof value !== "object" || value === null) return false;
+  const passage = value as Record<string, unknown>;
+  return typeof passage.source === "string" &&
+    typeof passage.section === "string" &&
+    typeof passage.text === "string";
+}
 
 export type AgentResult = {
   text: string;
   steps: number;
   toolCalls: string[];
+  policySearchUsed: boolean;
+  policyPassages: PolicyPassage[];
+  policyCheck: "not_needed" | "supported" | "corrected" | "unsupported" | "error";
   inputTokens: number;
   outputTokens: number;
   pendingActionId: number | undefined;
@@ -34,6 +50,8 @@ If it returns found:false, say you don't have that information and offer to conn
 
 export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = false, summary: string | null = null, preferences: string[] = []): Promise<AgentResult> {
   const toolCalls: string[] = [];
+  let policySearchUsed = false;
+  const policyPassages: PolicyPassage[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
   let pendingActionId: number | undefined;
@@ -61,10 +79,45 @@ export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = 
 
     const calls = res.functionCalls;
     if (!calls || calls.length === 0) {
+      let text = res.text ?? "";
+      let policyCheck: AgentResult["policyCheck"] = "not_needed";
+      if (policySearchUsed) {
+        try {
+          const check = await checkPolicyAnswer(text, policyPassages);
+          if (check.supported) {
+            policyCheck = "supported";
+          } else if (policyPassages.length > 0 && text.trim()) {
+            const revised = await rewritePolicyAnswer(text, check.reason ?? "Unsupported policy claim.", policyPassages);
+            const secondCheck = await checkPolicyAnswer(revised, policyPassages);
+            if (secondCheck.supported) {
+              text = revised;
+              policyCheck = "corrected";
+            } else {
+              policyCheck = "unsupported";
+            }
+          } else {
+            policyCheck = "unsupported";
+          }
+        } catch (error) {
+          console.error("Policy answer check failed", error);
+          policyCheck = "error";
+        }
+        if (policyCheck !== "supported" && policyCheck !== "corrected") {
+          text = UNVERIFIED_POLICY_REPLY;
+        }
+        if (policyCheck !== "supported" || !content?.parts?.length) {
+          const finalContent: Content = { role: "model", parts: [{ text }] };
+          if (content?.parts?.length) history[history.length - 1] = finalContent;
+          else history.push(finalContent);
+        }
+      }
       return {
-        text: res.text ?? "",
+        text,
         steps: step,
         toolCalls,
+        policySearchUsed,
+        policyPassages,
+        policyCheck,
         inputTokens,
         outputTokens,
         pendingActionId,
@@ -75,11 +128,20 @@ export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = 
     for (const call of calls) {
       const name = call.name ?? "unknown";
       toolCalls.push(name);
+      if (name === "search_policies") policySearchUsed = true;
       const out = await execTool(ctx, {
         name,
         args: call.args,
         hasPendingAction: hasPendingAction || pendingActionId !== undefined,
       });
+      if (name === "search_policies" && !out.is_error && "result" in out.response) {
+        const result = out.response.result;
+        if (typeof result === "object" && result !== null &&
+            "found" in result && result.found === true &&
+            "passages" in result && Array.isArray(result.passages)) {
+          policyPassages.push(...result.passages.filter(isPolicyPassage));
+        }
+      }
       pendingActionId ??= out.pendingActionId;
       toolResponses.push({
         functionResponse: {
@@ -99,6 +161,9 @@ export async function runAgent(ctx: Ctx, history: Content[], hasPendingAction = 
     text,
     steps: MAX_STEPS,
     toolCalls,
+    policySearchUsed,
+    policyPassages,
+    policyCheck: "not_needed",
     inputTokens,
     outputTokens,
     pendingActionId,

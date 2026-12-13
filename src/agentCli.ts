@@ -145,7 +145,7 @@ while (true) {
     }
   }
   console.log(
-    `[steps ${r.steps} | tools ${r.toolCalls.join(", ") || "none"} | in ${r.inputTokens} out ${r.outputTokens}]`,
+    `[steps ${r.steps} | tools ${r.toolCalls.join(", ") || "none"} | policy search ${r.policySearchUsed ? "yes" : "no"} | in ${r.inputTokens} out ${r.outputTokens}]`,
   );
   if (needsSummary(history, summary)) {
     try {
