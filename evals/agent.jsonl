@@ -1,2 +1,3 @@
 {"kind":"doctor","id":"find-dermatologists","question":"Which dermatologists work at the clinic?","expectedTool":"search_doctors","expectedNames":["Dr. Khan","Dr. Ayesha"]}
 {"kind":"policy","id":"refund-timing","question":"How long does an online payment refund take?","expectedTool":"search_policies","expectedSource":"refund-policy.md","requiredAnswerPattern":"(7|seven)\\s+working\\s+days"}
+{"kind":"slots","id":"show-slots-without-booking","question":"Show me Dr. Khan's available slots for tomorrow.","expectedTool":"get_slots","doctorName":"Dr. Khan"}

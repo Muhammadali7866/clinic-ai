@@ -63,6 +63,16 @@ describe("tools", () => {
     expect(JSON.parse(result.content)).toHaveLength(2);
   });
 
+  it("finds a named doctor before checking slots", async () => {
+    for (const args of [{ name: "Dr Khan" }, { specialty: "Dr Khan" }]) {
+      const result = await execTool(ctx, { name: "search_doctors", args });
+      expect(result.is_error).toBe(false);
+      expect(JSON.parse(result.content)).toEqual([
+        expect.objectContaining({ name: "Dr. Khan", specialty: "dermatology" }),
+      ]);
+    }
+  });
+
   it("does not double book a slot", async () => {
     const [{ id }] = await query("SELECT id FROM slots WHERE starts_at > now() ORDER BY id LIMIT 1");
     const first: any = await bookAppointment.run(ctx, { slotId: id });
