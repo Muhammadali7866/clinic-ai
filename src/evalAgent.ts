@@ -19,6 +19,12 @@ const EvalCase = z.discriminatedUnion("kind", [
     requiredAnswerPattern: z.string().min(1),
   }),
   BaseCase.extend({ kind: z.literal("slots"), doctorName: z.string().min(1) }),
+  BaseCase.extend({
+    kind: z.literal("booking_proposal"),
+    doctorName: z.string().min(1),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    selection: z.string().min(1),
+  }),
 ]);
 
 function mentionsTime(answer: string, time: string): boolean {
@@ -93,10 +99,29 @@ try {
     if (testCase.kind === "slots" && expectedSlots.length === 0) {
       throw new Error(`No free slots for ${testCase.doctorName} tomorrow in the test database. Reset only the disposable test database with npm run migrate.`);
     }
-    const beforeBookings = testCase.kind === "slots" ? await bookingCounts(ctx.userId) : undefined;
+    const bookingJourney = testCase.kind === "booking_proposal";
+    const beforeBookings = testCase.kind === "slots" || bookingJourney ? await bookingCounts(ctx.userId) : undefined;
+    const expectedSlot = bookingJourney
+      ? (await pool.query<{ id: number }>(
+        `SELECT s.id FROM slots s JOIN doctors d ON d.id = s.doctor_id
+         WHERE d.name = $1 AND s.booked = false AND s.starts_at > now()
+           AND to_char(s.starts_at AT TIME ZONE 'Asia/Karachi', 'HH24:MI') = $2
+           AND (s.starts_at AT TIME ZONE 'Asia/Karachi')::date =
+               (now() AT TIME ZONE 'Asia/Karachi')::date + 1`,
+        [testCase.doctorName, testCase.time],
+      )).rows[0]
+      : undefined;
+    if (bookingJourney && !expectedSlot) {
+      throw new Error(`No free ${testCase.time} slot for ${testCase.doctorName} tomorrow in the test database. Reset only the disposable test database with npm run migrate.`);
+    }
     const history: Content[] = [{ role: "user", parts: [{ text: testCase.question }] }];
-    const result = await runAgent(ctx, history);
-    const afterBookings = testCase.kind === "slots" ? await bookingCounts(ctx.userId) : undefined;
+    const firstResult = await runAgent(ctx, history);
+    const afterFirstBookings = bookingJourney ? await bookingCounts(ctx.userId) : undefined;
+    if (bookingJourney) history.push({ role: "user", parts: [{ text: testCase.selection }] });
+    const result = bookingJourney
+      ? await runAgent(ctx, history, firstResult.pendingActionId !== undefined)
+      : firstResult;
+    const afterBookings = testCase.kind === "slots" || bookingJourney ? await bookingCounts(ctx.userId) : undefined;
     const checks = [{ label: `called ${testCase.expectedTool}`, passed: result.toolCalls.includes(testCase.expectedTool) }];
     if (testCase.kind === "doctor") {
       for (const name of testCase.expectedNames) {
@@ -107,19 +132,40 @@ try {
       checks.push({ label: `cited ${testCase.expectedSource}`, passed: result.text.includes(`[${testCase.expectedSource}]`) });
       checks.push({ label: "stated refund timing", passed: new RegExp(testCase.requiredAnswerPattern, "i").test(result.text) });
       checks.push({ label: "grounding check passed", passed: result.policyCheck === "supported" || result.policyCheck === "corrected" });
-    } else {
+    } else if (testCase.kind === "slots") {
       checks.push({ label: `named ${testCase.doctorName}`, passed: result.text.toLowerCase().includes(testCase.doctorName.toLowerCase()) });
       checks.push({ label: "searched doctors", passed: result.toolCalls.includes("search_doctors") });
       for (const time of expectedSlots) checks.push({ label: `listed ${time}`, passed: mentionsTime(result.text, time) });
       checks.push({ label: "did not call book_appointment", passed: !result.toolCalls.includes("book_appointment") });
       checks.push({ label: "did not create an appointment", passed: beforeBookings?.appointments === afterBookings?.appointments });
       checks.push({ label: "did not propose a booking", passed: beforeBookings?.proposals === afterBookings?.proposals && result.pendingActionId === undefined });
+    } else {
+      const { rows: [proposal] } = await pool.query<{
+        tool_name: string;
+        args: { slotId?: number };
+        status: string;
+      }>(
+        "SELECT tool_name, args, status FROM pending_actions WHERE id = $1 AND patient_id = $2",
+        [result.pendingActionId ?? null, ctx.userId],
+      );
+      const { rows: [slot] } = await pool.query<{ booked: boolean }>(
+        "SELECT booked FROM slots WHERE id = $1",
+        [expectedSlot?.id ?? null],
+      );
+      checks.push({ label: "first turn displayed selected time", passed: firstResult.toolCalls.includes("get_slots") && mentionsTime(firstResult.text, testCase.time) });
+      checks.push({ label: "first turn created no booking proposal", passed: beforeBookings?.proposals === afterFirstBookings?.proposals && firstResult.pendingActionId === undefined });
+      checks.push({ label: "created one pending booking proposal", passed: Number(afterBookings?.proposals) === Number(beforeBookings?.proposals) + 1 });
+      checks.push({ label: "proposal belongs to the selected slot", passed: proposal?.tool_name === "book_appointment" && proposal.status === "pending" && proposal.args.slotId === expectedSlot?.id });
+      checks.push({ label: "created no appointment before confirmation", passed: beforeBookings?.appointments === afterBookings?.appointments });
+      checks.push({ label: "left the selected slot unbooked", passed: slot?.booked === false });
+      checks.push({ label: "described the booking as pending", passed: /\bpending\b|awaiting confirmation|confirm or discard|not booked/i.test(result.text) });
     }
     const ok = checks.every((check) => check.passed);
     if (ok) passed++;
     console.log(`${ok ? "PASS" : "FAIL"} ${testCase.id}`);
     console.log(`  tools: ${result.toolCalls.join(", ") || "none"}`);
     console.log(`  answer: ${result.text}`);
+    if (bookingJourney) console.log(`  first answer: ${firstResult.text}`);
     console.log(`  steps: ${result.steps}; input tokens: ${result.inputTokens}; output tokens: ${result.outputTokens}`);
     for (const check of checks.filter((item) => !item.passed)) console.log(`  failed check: ${check.label}`);
   }
