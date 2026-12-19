@@ -7,7 +7,8 @@
     "test": "vitest run",
     "ingest": "tsx src/rag/ingest.ts",
     "eval:retrieval": "tsx src/rag/evalRetrieval.ts",
-    "eval:grounding": "tsx src/grounding/evalGrounding.ts"
+    "eval:grounding": "tsx src/grounding/evalGrounding.ts",
+    "eval:agent": "tsx src/evalAgent.ts"
   },
   "keywords": [],
   "author": "",
