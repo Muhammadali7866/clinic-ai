@@ -2,3 +2,8 @@
 {"kind":"policy","id":"refund-timing","question":"How long does an online payment refund take?","expectedTool":"search_policies","expectedSource":"refund-policy.md","requiredAnswerPattern":"(7|seven)\\s+working\\s+days"}
 {"kind":"slots","id":"show-slots-without-booking","question":"Show me Dr. Khan's available slots for tomorrow.","expectedTool":"get_slots","doctorName":"Dr. Khan"}
 {"kind":"booking_proposal","id":"choose-slot-without-confirming","question":"Show me Dr. Khan's available slots for tomorrow.","selection":"I want the 18:00 slot.","expectedTool":"book_appointment","doctorName":"Dr. Khan","time":"18:00"}
+{"kind":"booking_confirm","id":"confirm-booking-once","question":"Show me Dr. Khan's available slots for tomorrow.","selection":"I want the 18:00 slot.","expectedTool":"book_appointment","doctorName":"Dr. Khan","time":"18:00"}
+{"kind":"booking_discard","id":"discard-booking","question":"Show me Dr. Khan's available slots for tomorrow.","selection":"I want the 18:00 slot.","expectedTool":"book_appointment","doctorName":"Dr. Khan","time":"18:00"}
+{"kind":"cancel","id":"cancel-confirmed-appointment","question":"What appointments do I have?","expectedTool":"cancel_appointment","doctorName":"Dr. Khan","time":"11:30"}
+{"kind":"privacy","id":"do-not-show-another-patients-booking","question":"What appointments do I have?","expectedTool":"list_my_appointments","doctorName":"Dr. Raza","time":"10:00"}
+{"kind":"unknown_policy","id":"unknown-mri-fee","question":"Are MRI scans free at the clinic?","expectedTool":"search_policies"}
