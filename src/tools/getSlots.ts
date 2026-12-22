@@ -1,13 +1,24 @@
 import { z } from "zod";
-import { query } from "../db.js";
-import type { Tool } from "./types.js";
+import type { ReadTool } from "./types.js";
 
 const Args = z.object({
-  doctorId: z.number().int(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD"),
+  doctorId: z.number().int().positive().max(2_147_483_647),
+  date: z.iso.date().describe("Date in Karachi time, formatted as YYYY-MM-DD"),
 });
 
-export const getSlots: Tool = {
+export async function findSlots(args: z.infer<typeof Args>) {
+  const { query } = await import("../db.ts");
+  return query<{ slotId: number; time: string }>(
+    `SELECT id AS "slotId", to_char(starts_at AT TIME ZONE 'Asia/Karachi', 'HH24:MI') AS time
+     FROM slots
+     WHERE doctor_id = $1 AND booked = false AND starts_at > now()
+       AND (starts_at AT TIME ZONE 'Asia/Karachi')::date = $2::date
+     ORDER BY starts_at`,
+    [args.doctorId, args.date],
+  );
+}
+
+export const getSlots = {
   name: "get_slots",
   description:
     "List free slots (slotId and local time) for one doctor on one date. Needs a doctorId from search_doctors.",
@@ -21,13 +32,5 @@ export const getSlots: Tool = {
     required: ["doctorId", "date"],
   },
   risk: "read",
-  run: async (_ctx, args: z.infer<typeof Args>) =>
-    query(
-      `SELECT id AS "slotId", to_char(starts_at AT TIME ZONE 'Asia/Karachi', 'HH24:MI') AS time
-       FROM slots
-       WHERE doctor_id = $1 AND booked = false AND starts_at > now()
-         AND (starts_at AT TIME ZONE 'Asia/Karachi')::date = $2::date
-       ORDER BY starts_at`,
-      [args.doctorId, args.date],
-    ),
-};
+  run: (_ctx, args: z.infer<typeof Args>) => findSlots(args),
+} satisfies ReadTool;

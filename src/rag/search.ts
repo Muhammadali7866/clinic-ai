@@ -1,5 +1,5 @@
-import { query } from "../db.js";
-import { embedQuery } from "./embed.js";
+import { query } from "../db.ts";
+import { embedQuery } from "./embed.ts";
 
 export type Hit = { id: number; source: string; heading: string; text: string; score?: number };
 export type Mode = "dense" | "sparse" | "hybrid";
