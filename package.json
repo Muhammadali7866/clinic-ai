@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "demo": "tsx src/server.ts --demo",
     "migrate": "tsx src/migrate.ts",
     "test": "vitest run",
     "ingest": "tsx src/rag/ingest.ts",

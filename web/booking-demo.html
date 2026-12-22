@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a visit · Greenfield Clinic</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #142c27; background: #edf4ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: clamp(1.25rem, 5vw, 4.5rem); }
+    main { max-width: 58rem; margin: auto; }
+    header { display: flex; align-items: center; gap: .8rem; font-weight: 700; }
+    .mark { display: grid; place-items: center; width: 2.5rem; aspect-ratio: 1; border-radius: .75rem; background: #17493d; color: white; font-size: 1.5rem; }
+    .demo { margin-left: auto; font-size: .8rem; color: #41645b; }
+    h1 { margin: 2.5rem 0 .5rem; font-family: Georgia, serif; font-weight: 500; font-size: clamp(2.4rem, 7vw, 4.5rem); line-height: 1; letter-spacing: -.045em; }
+    h2 { margin: 0 0 .4rem; font-size: 1.35rem; }
+    p { line-height: 1.55; margin: .5rem 0 1rem; }
+    .muted { color: #426158; }
+    .layout { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; margin-top: 2rem; }
+    section { padding: clamp(1rem, 4vw, 1.8rem); border-radius: 1.15rem; background: white; border: 1px solid #d5e5d9; }
+    .review { background: #e0eee5; }
+    .review[data-state="pending"] { background: #fff6df; border-color: #e8cf91; }
+    .review[data-state="booked"] { background: #d2edda; border-color: #99c7a6; }
+    .times, .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1.1rem 0; }
+    .actions[hidden] { display: none; }
+    button { padding: .63rem .9rem; font: inherit; font-weight: 650; border: 1px solid #a8c5b7; border-radius: .6rem; background: white; color: #17493d; cursor: pointer; }
+    button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #17493d; }
+    button:focus-visible { outline: 3px solid #326c57; outline-offset: 3px; }
+    button:disabled { cursor: default; opacity: .55; }
+    .primary { background: #17493d; color: white; border-color: #17493d; }
+    .error { color: #8d2e28; }
+    @media (max-width: 640px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span class="mark" aria-hidden="true">+</span> Greenfield Clinic <span class="demo">Local demo</span></header>
+    <h1>Book a visit</h1>
+    <p class="muted">Choose a time with Dr. Khan, then review it before you book.</p>
+    <div class="layout">
+      <section aria-labelledby="doctor">
+        <h2 id="doctor">Dr. Khan</h2>
+        <p class="muted">Dermatology · Karachi time</p>
+        <p id="availability" role="status">Loading tomorrow’s availability…</p>
+        <div id="times" class="times"></div>
+        <button id="refresh" type="button">Refresh times</button>
+      </section>
+      <section id="review" class="review" aria-labelledby="status">
+        <div role="status">
+          <h2 id="status">Your appointment</h2>
+          <p id="details">Choose an available time to get started.</p>
+        </div>
+        <div id="actions" class="actions" hidden>
+          <button id="confirm" class="primary" type="button">Confirm appointment</button>
+          <button id="discard" type="button">Discard</button>
+        </div>
+        <p id="error" class="error" role="alert"></p>
+      </section>
+    </div>
+  </main>
+  <script>
+    const availability = document.querySelector("#availability");
+    const times = document.querySelector("#times");
+    const refresh = document.querySelector("#refresh");
+    const review = document.querySelector("#review");
+    const status = document.querySelector("#status");
+    const details = document.querySelector("#details");
+    const actions = document.querySelector("#actions");
+    const confirmButton = document.querySelector("#confirm");
+    const discardButton = document.querySelector("#discard");
+    const error = document.querySelector("#error");
+    let pending;
+    let busy = false;
+
+    async function request(path, body) {
+      const response = await fetch(path, body === undefined ? undefined : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Something went wrong. Try again.");
+      return data;
+    }
+
+    function updateControls() {
+      refresh.disabled = busy || Boolean(pending);
+      for (const button of times.querySelectorAll("button")) button.disabled = refresh.disabled;
+      actions.hidden = !pending;
+      confirmButton.disabled = discardButton.disabled = busy;
+    }
+
+    function showReview(state, heading, text) {
+      review.dataset.state = state;
+      status.textContent = heading;
+      details.textContent = text;
+    }
+
+    async function loadSlots() {
+      busy = true;
+      updateControls();
+      times.replaceChildren();
+      availability.textContent = "Loading tomorrow’s availability…";
+      try {
+        const { date, slots } = await request("/demo/slots");
+        const day = new Intl.DateTimeFormat("en-PK", { dateStyle: "full", timeZone: "UTC" })
+          .format(new Date(date));
+        availability.textContent = slots.length ? day : `No available times on ${day}.`;
+        for (const slot of slots) {
+          const [hour, minute] = slot.time.split(":").map(Number);
+          const time = `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = time;
+          button.addEventListener("click", () => propose(slot.slotId, `Dr. Khan · ${day} · ${time}`));
+          times.append(button);
+        }
+      } catch (failure) {
+        availability.textContent = failure.message;
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    async function propose(slotId, label) {
+      busy = true;
+      error.textContent = "";
+      updateControls();
+      try {
+        const { token } = await request("/demo/propose", { slotId });
+        pending = { token, label };
+        showReview("pending", "Pending confirmation", label);
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    async function decide(decision) {
+      if (!pending || busy) return;
+      busy = true;
+      error.textContent = "";
+      updateControls();
+      try {
+        const outcome = await request("/demo/decide", { token: pending.token, decision });
+        if (outcome.status === "booked") {
+          showReview("booked", "Appointment booked", `${pending.label} · #${outcome.appointmentId}`);
+        } else if (outcome.status === "discarded") {
+          showReview("discarded", "Request discarded", "You can choose another time.");
+        } else {
+          showReview("unavailable", "Request unavailable", outcome.message);
+        }
+        pending = undefined;
+        await loadSlots();
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    refresh.addEventListener("click", loadSlots);
+    confirmButton.addEventListener("click", () => decide("confirm"));
+    discardButton.addEventListener("click", () => decide("discard"));
+    loadSlots();
+  </script>
+</body>
+</html>
