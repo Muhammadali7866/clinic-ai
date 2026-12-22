@@ -1,8 +1,10 @@
+import "dotenv/config";
 import pg from "pg";
 import type { PoolClient } from "pg";
-import { config } from "./config.js";
+import { z } from "zod";
 
-export const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+const { DATABASE_URL } = z.object({ DATABASE_URL: z.string().url() }).parse(process.env);
+export const pool = new pg.Pool({ connectionString: DATABASE_URL });
 
 export async function query<T = any>(text: string, params: unknown[] = []): Promise<T[]> {
   const res = await pool.query(text, params);

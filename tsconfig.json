@@ -8,6 +8,7 @@
     // Environment Settings
     // See also https://aka.ms/tsconfig/module
     "module": "nodenext",
+    "rewriteRelativeImportExtensions": true,
     "target": "es2022",
     "types": [],
     // For nodejs:
