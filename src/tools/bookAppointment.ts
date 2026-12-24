@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { PoolClient } from "pg";
-import { query, transaction } from "../db.js";
 import type { Ctx, WriteTool } from "./types.js";
 
 export const bookingArgs = z.object({
@@ -38,6 +37,7 @@ export const bookAppointment = {
   },
   risk: "write",
   describeAction: async (_ctx, args: z.infer<typeof bookingArgs>) => {
+    const { query } = await import("../db.ts");
     const [slot] = await query<{ doctor: string; time: string }>(
       `SELECT d.name AS doctor, to_char(s.starts_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD HH24:MI') AS time
        FROM slots s JOIN doctors d ON d.id = s.doctor_id
@@ -47,6 +47,8 @@ export const bookAppointment = {
     if (slot) return `Book ${slot.doctor} at ${slot.time} (Karachi time)?`;
   },
   execute: (client, ctx, args: z.infer<typeof bookingArgs>) => bookSlot(client, ctx, args.slotId),
-  run: (ctx, args: z.infer<typeof bookingArgs>) =>
-    transaction((client) => bookSlot(client, ctx, args.slotId)),
+  run: async (ctx, args: z.infer<typeof bookingArgs>) => {
+    const { transaction } = await import("../db.ts");
+    return transaction((client) => bookSlot(client, ctx, args.slotId));
+  },
 } satisfies WriteTool & { run: (ctx: Ctx, args: z.infer<typeof bookingArgs>) => Promise<BookingResult> };

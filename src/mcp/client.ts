@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
+import { clinicId } from "./patient.ts";
 
 const { values } = parseArgs({
   options: {
@@ -10,23 +11,31 @@ const { values } = parseArgs({
     doctor: { type: "string" },
     date: { type: "string" },
     question: { type: "string" },
+    appointments: { type: "boolean" },
+    "propose-slot": { type: "string" },
   },
 });
-const { specialty, doctor, date, question } = values;
-const searches = [specialty, doctor, question].filter((value) => value !== undefined);
+const { specialty, doctor, date, question, appointments, "propose-slot": proposeSlot } = values;
+const searches = [specialty, doctor, question, proposeSlot, appointments || undefined]
+  .filter((value) => value !== undefined);
 if (searches.length > 1 || (date !== undefined && doctor === undefined)) {
-  console.error("Choose one of --specialty, --doctor, or --question. Use --date only with --doctor.");
+  console.error("Choose one of --specialty, --doctor, --question, --appointments, or --propose-slot. Use --date only with --doctor.");
   process.exit(1);
 }
 
 const client = new Client({ name: "clinic-ai-test-client", version: "1.0.0" });
 const serverPath = fileURLToPath(new URL("./server.ts", import.meta.url));
+const env: Record<string, string> = {};
+for (const name of ["DATABASE_URL", "MCP_DEMO_PATIENT_ID"]) {
+  const value = process.env[name];
+  if (value !== undefined) env[name] = value;
+}
 
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["--experimental-strip-types", serverPath],
   cwd: fileURLToPath(new URL("../../", import.meta.url)),
-  ...(process.env.DATABASE_URL === undefined ? {} : { env: { DATABASE_URL: process.env.DATABASE_URL } }),
+  env,
 });
 
 async function callTool(name: string, args: Record<string, string | number>) {
@@ -61,6 +70,12 @@ try {
     }
   } else if (question !== undefined) {
     await callTool("search_policies", { question });
+  } else if (appointments) {
+    await callTool("list_my_appointments", {});
+  } else if (proposeSlot !== undefined) {
+    const text = await callTool("propose_booking", { slotId: clinicId.parse(Number(proposeSlot)) });
+    const { actionId } = z.object({ actionId: clinicId }).parse(JSON.parse(text));
+    console.log(`To review this request, run: npm run mcp:review -- ${actionId}`);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

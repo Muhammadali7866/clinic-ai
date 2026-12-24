@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { pool } from "./db.js";
+import { pool } from "./db.ts";
 import type { Ctx } from "./tools/types.js";
 
 type AuditEvent = {

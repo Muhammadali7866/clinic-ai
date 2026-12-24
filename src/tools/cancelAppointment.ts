@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { query } from "../db.js";
+import { query } from "../db.ts";
 import type { WriteTool } from "./types.js";
 
 const Args = z.object({ appointmentId: z.number().int().positive().max(2_147_483_647) });

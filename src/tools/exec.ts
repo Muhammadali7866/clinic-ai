@@ -1,6 +1,6 @@
-import { audit } from "../audit.js";
-import { transaction } from "../db.js";
-import { byName } from "./registry.js";
+import { audit } from "../audit.ts";
+import { transaction } from "../db.ts";
+import { byName } from "./registry.ts";
 import type { Ctx } from "./types.js";
 
 export async function execTool(

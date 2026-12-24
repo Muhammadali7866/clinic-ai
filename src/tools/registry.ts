@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { searchDoctors } from "./searchDoctors.js";
-import { getSlots } from "./getSlots.js";
-import { bookAppointment } from "./bookAppointment.js";
-import { searchPolicies } from "./searchPolicies.js";
-import { listMyAppointments } from "./listMyAppointments.js";
-import { cancelAppointment } from "./cancelAppointment.js";
-import { handoffToHuman } from "./handoffToHuman.js";
+import { searchDoctors } from "./searchDoctors.ts";
+import { getSlots } from "./getSlots.ts";
+import { bookAppointment } from "./bookAppointment.ts";
+import { searchPolicies } from "./searchPolicies.ts";
+import { listMyAppointments } from "./listMyAppointments.ts";
+import { cancelAppointment } from "./cancelAppointment.ts";
+import { handoffToHuman } from "./handoffToHuman.ts";
 import type { Tool } from "./types.js";
 
 export const tools: Tool[] = [

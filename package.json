@@ -4,6 +4,7 @@
   "main": "index.js",
   "scripts": {
     "mcp:check": "node --experimental-strip-types src/mcp/client.ts",
+    "mcp:review": "node --experimental-strip-types src/mcp/reviewBooking.ts",
     "demo": "tsx src/server.ts --demo",
     "migrate": "tsx src/migrate.ts",
     "test": "vitest run",

@@ -1,6 +1,6 @@
-import { audit } from "../audit.js";
-import { query, transaction } from "../db.js";
-import { byName } from "./registry.js";
+import { audit } from "../audit.ts";
+import { query, transaction } from "../db.ts";
+import { byName } from "./registry.ts";
 import type { ActionResult, Ctx } from "./types.js";
 
 export async function getPendingActionDescription(ctx: Ctx, actionId: number): Promise<string | undefined> {
